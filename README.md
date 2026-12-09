@@ -21,8 +21,6 @@
 | `news_qualifier` | 七层确定性计算、概率校准、conformal 拒答和结果序列化 |
 | 回答 Agent | 根据 `answer_agent_input` 生成自然语言回答，不绕过拒答决定 |
 
-基础算法规范见 [重明鸟MC-Score优化版算法规范.md](./重明鸟MC-Score优化版算法规范.md)；第四层 Agent 协议和第五至第七层的后续修订分别以 [第4层agent补全建议.md](./第4层agent补全建议.md) 与 [5-7层算法修改说明.md](./5-7层算法修改说明.md) 为准；输入字段以 [算法层输入JSON结构.md](./算法层输入JSON结构.md) 为准。README 描述当前工程实现，不另行定义冲突公式。
-
 ## 2. 当前实现状态
 
 | 能力 | 状态 | 说明 |
@@ -37,7 +35,7 @@
 | `predict` 命令行 | 已实现 | 支持文件输出或纯 JSON 标准输出 |
 | CMake 构建 | 已实现 | 生成静态核心库和 `news_qualifier.exe` |
 | 外部批量调度 | 未实现 | 由项目外脚本逐条调用 predict，不进入 C++ 核心程序 |
-| 10 参数优化 | 未实现 | 由外部实验脚本完成 family 分组交叉验证和参数优化 |
+| 12 参数优化 | 未实现 | 由外部实验脚本完成 family 分组交叉验证和参数优化 |
 | 温度拟合器 | 未实现 | 当前只会使用配置中冻结的 `temperature` |
 | 实验数据集读取与切分 | 未实现 | 由外部脚本完成 `family_id` 分组和 fit/calib/test 切分 |
 | 冻结配置写出 | 未实现 | 当前 C++ 程序只有读取器；由外部实验脚本生成候选配置 |
@@ -291,6 +289,9 @@ QualifierRequest
 第一层将 `keyword_matches[].similarity=x` 转为有效匹配值：`x<0.6` 取0，
 `0.6<=x<0.8` 取 `4x-2.4`，`x>=0.8` 保留原值；完全相同字符串直接取1。
 同一声明关键词只保留最高匹配值，再除以声明关键词数量得到证据相关度。
+预处理v7将历史字段`similarity`定义为事实关联度，支持和反驳证据都可高度相关；
+同一事实的“未发送”与“已发送”不能因否定相反就被当作无关，也不能被归一为同义词。
+原始限定保持不变，真假方向由`nli_label`判断。C++分段转换、充分性及方向公式不变。
 
 完整字段约束和可直接联调的样例见 [算法层输入JSON结构.md](./算法层输入JSON结构.md)。
 
@@ -456,10 +457,12 @@ multiple_candidate_labels
 
 冻结配置包含四类数据：
 
-### 9.1 fit 联合优化的 10 个数值
+### 9.1 fit 联合优化的 12 个数值
 
 ```text
 sigmoid_alpha
+direction_smoothing_beta
+refute_multiplier_mu
 sufficiency_gamma
 
 causal_weights:
@@ -477,6 +480,7 @@ aggregation_weights:
 
 约束：
 
+- `direction_smoothing_beta > 0`、`refute_multiplier_mu >= 1`；本次实验两者均为 2，尚未拟合；
 - 五个 `causal_weights` 非负且和为 1；
 - 三个 `aggregation_weights` 非负且和为 1；
 - 旧版五权重配置会被明确拒绝，不能直接用于新的方向性 MC-Score。
@@ -487,7 +491,7 @@ aggregation_weights:
 fitted_calibration.temperature
 ```
 
-温度不参与上述 10 参数的联合搜索。它应在最佳基础参数产生的 family 分组折外预测上，使用多分类 NLL 单独拟合。
+温度不参与上述 12 参数的联合搜索。它应在最佳基础参数产生的 family 分组折外预测上，使用多分类 NLL 单独拟合。
 
 ### 9.3 预先冻结的固定参数
 
@@ -535,21 +539,28 @@ conformal_calibration.rank
 
 同一原始来源的转载归入一个簇。每簇只保留最强支持、最强反驳和最强中立有效量，避免转载数量线性放大证据。
 
+当前统一使用 `mc-score-optimized-v3-smoothed-direction`，在原v3七层公式上包含缺失时间默认30天的配置处理，不再按时间缺失口径新增算法版本。证据级 `nli_confidence` 已参与方向计算：`u_e=来源基线*关键词覆盖*时效性`，支持/反驳分别在来源簇内取 `max(u_e*nli_confidence_e)`，再求和得到原始支持量 S、反驳量 R。中立证据不增加真假方向。置信度表示对标签的把握，不是声明为真的概率。
+
 ```text
-D_i = (支持强度 - 反驳强度) / (支持强度 + 反驳强度 + epsilon)
+D_i = (S - mu * R) / (S + mu * R + beta)
 S_content,i = sigmoid(alpha * D_i)
 ```
 
-没有方向性证据时 `D_i=0`、`S_content=0.5`。优化规范已删除旧参数 `beta`。
+本次实验新增中性平滑参数 `direction_smoothing_beta=2` 和反驳倍率 `refute_multiplier_mu=2`，并非旧版同名参数的恢复。没有方向性证据时 `D_i=0`、`S_content=0.5`；仅有支持时，内容分随有效支持量增加而提高。输出中的 `support_strength`、`refute_strength` 始终为原始量，mu 只在上述公式中乘一次。第一层分母不再使用 epsilon；固定参数 epsilon 仍用于下游概率计算。
+
+第二至第七层的公式和接口保持不变，其数值会随新的内容分改变；既有校准不因此自动有效。该第一层实验公式与原优化规范存在差异，以当前代码及模型配置版本区分。
 
 ### 第二层：证据充分性
 
 ```text
-E_i = sum(max(s_g, r_g, n_g)) / kappa
+quality_g = max(u_e for e in 来源簇g)
+E_i = sum(quality_g) / kappa
 S_suff,i = 1 - exp(-gamma * E_i)
 ```
 
 同一来源簇只贡献一次。充分性不会直接改写内容方向。
+
+簇内 `quality` 保留未乘NLI置信度的证据质量，充分性和第五层来源分数使用该值，避免置信度加权改变这些维度。旧版模型配置的 `algorithm_version` 会被拒绝，防止用旧校准参数冒充新版模型；两份随附smoke配置已更新版本，仍为未验证配置。
 
 ### 第三层：逻辑关系
 
@@ -702,7 +713,7 @@ P0（已完成）
 P1（待实现）
 ├─ 项目外实验 JSONL 读取
 ├─ family 分组切分
-├─ 10 参数优化
+├─ 12 参数优化
 ├─ 温度拟合
 ├─ calib conformal 调度
 ├─ test 指标报告
@@ -720,3 +731,12 @@ P3（待实现）
 └─ ChongMing 父子进程协议
 ```
 
+
+
+## 13. v3缺失时间处理（2026-12-06）
+
+fixed_parameters可提供missing_time_gap_days，本次实验显式设为30；省略时同样默认30天。非时效敏感声明时效为1；日期齐全时按实际绝对差；时效敏感且任一日期缺失时，使用exp(-time_decay_per_day * missing_time_gap_days)。不改输入的null日期。
+
+输出证据评估保留effective_time_gap_days和used_missing_time_prior，区分实际差值和缺失处理。本次统一标识为v3，与此前采用缺失30天处理的结果数值一致；输入schema_version=3和其他参数不变。此前未启用该处理的v3历史结果不能仅凭版本字符串混用，需同时记录配置、源码和数据指纹；原有校准不会因此自动有效。旧版本请求响应和备份保留历史记录，不追改审计文件。
+
+algorithm_materials_v2/qualifier_model.sandbox.json是未校准联调配置；无穷保形阈值及其计数来自smoke占位，不是正式校准。来源official_registry由上游实验程序映射，核心算法不把所有未知来源自动视作官方。

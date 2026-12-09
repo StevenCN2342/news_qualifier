@@ -414,9 +414,9 @@ ModelConfig parseConfig(const JsonValue& root, const std::string& source) {
         required(object, "calibration_status", source, "$"), source,
         "$.calibration_status");
 
-    if (result.algorithm_version != "mc-score-optimized-v1") {
+    if (result.algorithm_version != "mc-score-optimized-v3-smoothed-direction") {
         fieldError(source, "$.algorithm_version",
-                   "only mc-score-optimized-v1 is supported");
+                   "supported version: mc-score-optimized-v3-smoothed-direction");
     }
     if (result.input_schema_version != 3) {
         fieldError(source, "$.input_schema_version",
@@ -430,6 +430,18 @@ ModelConfig parseConfig(const JsonValue& root, const std::string& source) {
         required(optimized, "sigmoid_alpha", source,
                  "$.optimized_parameters"),
         source, "$.optimized_parameters.sigmoid_alpha");
+    result.atomic_content.direction_smoothing_beta = positiveNumber(
+        required(optimized, "direction_smoothing_beta", source,
+                 "$.optimized_parameters"),
+        source, "$.optimized_parameters.direction_smoothing_beta");
+    result.atomic_content.refute_multiplier_mu = positiveNumber(
+        required(optimized, "refute_multiplier_mu", source,
+                 "$.optimized_parameters"),
+        source, "$.optimized_parameters.refute_multiplier_mu");
+    if (result.atomic_content.refute_multiplier_mu < 1.0) {
+        fieldError(source, "$.optimized_parameters.refute_multiplier_mu",
+                   "must be at least 1.0");
+    }
     result.evidence_authenticity.sufficiency_gamma = positiveNumber(
         required(optimized, "sufficiency_gamma", source,
                  "$.optimized_parameters"),
@@ -522,6 +534,16 @@ ModelConfig parseConfig(const JsonValue& root, const std::string& source) {
     result.evidence_authenticity.time_decay_per_day = nonNegativeNumber(
         required(fixed, "time_decay_per_day", source, "$.fixed_parameters"),
         source, "$.fixed_parameters.time_decay_per_day");
+    // 缺失时间处理是v3的配置项，不再通过新增算法版本启用。
+    // 未显式配置时使用默认30天；只影响时效敏感且任一日期缺失的证据。
+    if (fixed.find("missing_time_gap_days") != fixed.end()) {
+        result.evidence_authenticity.missing_time_gap_days = nonNegativeNumber(
+            required(fixed, "missing_time_gap_days", source, "$.fixed_parameters"),
+            source, "$.fixed_parameters.missing_time_gap_days");
+    } else {
+        result.evidence_authenticity.missing_time_gap_days =
+            EVIDENCE_AUTHENTICITY_QUALIFIER_MISSING_TIME_GAP_DAYS;
+    }
     const double epsilon = positiveNumber(
         required(fixed, "epsilon", source, "$.fixed_parameters"), source,
         "$.fixed_parameters.epsilon");
@@ -529,7 +551,6 @@ ModelConfig parseConfig(const JsonValue& root, const std::string& source) {
         fieldError(source, "$.fixed_parameters.epsilon",
                    "must be less than 0.25");
     }
-    result.atomic_content.epsilon = epsilon;
     result.probability_adjustment.epsilon = epsilon;
     result.rejection_trigger.error_budget = probability(
         required(fixed, "conformal_error_budget", source,

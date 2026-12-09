@@ -1,10 +1,12 @@
 {
-  "model_version": "smoke-test-infinite-unvalidated",
-  "algorithm_version": "mc-score-optimized-v1",
+  "model_version": "smoke-test-infinite-beta2-mu2-unvalidated",
+  "algorithm_version": "mc-score-optimized-v3-smoothed-direction",
   "input_schema_version": 3,
   "calibration_status": "unvalidated",
   "optimized_parameters": {
     "sigmoid_alpha": 4.0,
+    "direction_smoothing_beta": 2.0,
+    "refute_multiplier_mu": 2.0,
     "sufficiency_gamma": 0.5,
     "causal_weights": {
       "time": 0.2,
@@ -25,7 +27,7 @@
   "fixed_parameters": {
     "reference_cluster_count": 3.0,
     "time_decay_per_day": 0.01,
-    "epsilon": 1e-8,
+    "epsilon": 1e-08,
     "source_baselines": {
       "official_registry": 0.9,
       "academic": 0.88,
@@ -35,7 +37,8 @@
       "video_or_github": 0.65,
       "market_data": 0.6
     },
-    "conformal_error_budget": 0.05
+    "conformal_error_budget": 0.05,
+    "missing_time_gap_days": 30
   },
   "conformal_calibration": {
     "threshold": null,

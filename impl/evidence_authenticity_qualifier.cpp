@@ -96,6 +96,8 @@ EvidenceAuthenticityQualifier::EvidenceAuthenticityQualifier(
     : config_(std::move(config)) {
     if (!std::isfinite(config_.time_decay_per_day) ||
         config_.time_decay_per_day < 0.0 ||
+        (config_.missing_time_gap_days &&
+         (!std::isfinite(*config_.missing_time_gap_days) || *config_.missing_time_gap_days < 0.0)) ||
         !std::isfinite(config_.sufficiency_gamma) ||
         config_.sufficiency_gamma <= 0.0 ||
         !std::isfinite(config_.reference_cluster_count) ||
@@ -156,9 +158,15 @@ std::vector<EvidenceAssessment> EvidenceAuthenticityQualifier::assess(
             if (claim.event_day && evidence.event_day) {
                 const double days = static_cast<double>(
                     std::llabs(*evidence.event_day - *claim.event_day));
+                item.effective_time_gap_days = days;
                 item.timeliness = std::exp(-config_.time_decay_per_day * days);
+            } else if (config_.missing_time_gap_days) {
+                // 缺失时间用配置先验计算衰减，保留原输入null，绝不伪造事实日期。
+                item.effective_time_gap_days = *config_.missing_time_gap_days;
+                item.used_missing_time_prior = true;
+                item.timeliness = std::exp(-config_.time_decay_per_day * (*config_.missing_time_gap_days));
             } else {
-                // 时效敏感但日期缺失时采用保守值，防止未知时间获得满时效分。
+                // v3兼容模式：原配置仍保持缺失日期时效取0，不悄悄改变旧结果。
                 item.timeliness = 0.0;
             }
         }
@@ -190,12 +198,15 @@ EvidenceAuthenticityQualifier::summarizeClusters(
 
         auto& cluster = clusters[position->second];
         const double effective_weight = clamp01(item.reliability.value_or(0.0));
+        cluster.quality = std::max(cluster.quality, effective_weight);
+        const double directional_weight =
+            effective_weight * clamp01(item.nli_confidence);
         switch (item.nli_label) {
             case NliLabel::Support:
-                cluster.support = std::max(cluster.support, effective_weight);
+                cluster.support = std::max(cluster.support, directional_weight);
                 break;
             case NliLabel::Refute:
-                cluster.refute = std::max(cluster.refute, effective_weight);
+                cluster.refute = std::max(cluster.refute, directional_weight);
                 break;
             case NliLabel::Neutral:
                 cluster.neutral = std::max(cluster.neutral, effective_weight);
@@ -209,8 +220,7 @@ double EvidenceAuthenticityQualifier::sufficiencyScore(
     const std::vector<EvidenceClusterAssessment>& clusters) const {
     double cluster_effective_sum = 0.0;
     for (const auto& cluster : clusters) {
-        cluster_effective_sum +=
-            std::max({cluster.support, cluster.refute, cluster.neutral});
+        cluster_effective_sum += clamp01(cluster.quality);
     }
     const double normalized_evidence =
         cluster_effective_sum / config_.reference_cluster_count;

@@ -81,10 +81,11 @@ enum class CredibilityLabel {
 };
 
 /**
- * 预处理 Agent 为一组证据关键词和声明关键词给出的方向敏感可替换相似度。
+ * 预处理 Agent 为一组证据关键词和声明关键词给出的事实关联度。
  *
- * similarity 只衡量两个短语在当前事实语境中能否保持方向不变地替换，
- * 不表示证据支持或反驳声明；证据方向仍由 Evidence::nli_label 表示。
+ * similarity 保留历史字段名，衡量是否指向同一事件的同一事实锚点或行为维度，
+ * 不表示同义替换或真假方向；相反断言也可高度相关。否定等原始限定必须保留，
+ * 证据支持或反驳声明的方向由 Evidence::nli_label 表示。
  */
 struct KeywordMatch {
     std::string evidence_keyword;
@@ -96,7 +97,8 @@ struct KeywordMatch {
  * 一条与原子声明相关的证据。
  *
  * event_day 使用调用方自选纪元的“整日序号”；只要声明和证据使用相同纪元即可。
- * nli_confidence 的合法区间为 [0, 1]，实现会对越界输入做裁剪。
+ * nli_confidence 是对 nli_label 的判断置信度，不是声明为真概率；
+ * 仅加权支持/反驳方向贡献，不折减来源质量及充分性。合法区间 [0,1]。
  */
 struct Evidence {
     std::string id;
@@ -160,6 +162,9 @@ struct EvidenceAssessment {
     std::optional<double> base_reliability;
     std::optional<double> relevance;
     std::optional<double> timeliness;
+    // 实际采用的日期间隔及其是否来自缺失先验；非时效敏感时不需要间隔。
+    std::optional<double> effective_time_gap_days;
+    bool used_missing_time_prior{false};
     std::optional<double> reliability;
     std::optional<double> independence_discount;
     NliLabel nli_label{NliLabel::Neutral};
@@ -172,17 +177,21 @@ struct EvidenceAssessment {
  */
 struct EvidenceClusterAssessment {
     std::string cluster_id;
+    // 方向量使用 reliability * nli_confidence；neutral 不制造真假方向。
     double support{0.0};
     double refute{0.0};
     double neutral{0.0};
+    // 来源质量与充分性使用未乘 NLI 置信度的簇内最大质量。
+    double quality{0.0};
 };
 
 /** 第一、二步对一条原子声明的完整评分结果。 */
 struct ClaimEvaluation {
     std::string claim_id;
+    // 原始簇级求和量；refute_strength 不含方向公式中的 mu 倍率。
     std::optional<double> support_strength;
     std::optional<double> refute_strength;
-    // 支持与反驳的带符号净方向，合法区间为 [-1, 1]。
+    // (S-mu*R)/(S+mu*R+beta)，beta>0 时方向位于 (-1, 1)。
     std::optional<double> direction;
     std::optional<double> content_score;
     std::optional<double> sufficiency_score;

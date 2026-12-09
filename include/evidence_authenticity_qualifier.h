@@ -3,8 +3,10 @@
 #include "qualifier_types.h"
 
 #include <unordered_map>
+#include <optional>
 
 #define EVIDENCE_AUTHENTICITY_QUALIFIER_TIME_DECAY_PER_DAY 0.01
+#define EVIDENCE_AUTHENTICITY_QUALIFIER_MISSING_TIME_GAP_DAYS 30.0
 #define EVIDENCE_AUTHENTICITY_QUALIFIER_SUFFICIENCY_GAMMA 0.50
 #define EVIDENCE_AUTHENTICITY_QUALIFIER_REFERENCE_CLUSTER_COUNT 3.0
 #define EVIDENCE_AUTHENTICITY_QUALIFIER_KEYWORD_SIMILARITY_ZERO_BOUND 0.60
@@ -23,6 +25,9 @@ namespace chongming::qualifier {
 /** 第一、二步的可调参数以及来源可靠性基线表。 */
 struct EvidenceAuthenticityConfig {
     double time_decay_per_day{EVIDENCE_AUTHENTICITY_QUALIFIER_TIME_DECAY_PER_DAY};
+    // v3缺失时间处理：时效敏感且任一日期缺失时，默认采用30天的假定间隔。
+    // 配置读取器始终填入有效间隔；optional仅保留底层结构兼容性。
+    std::optional<double> missing_time_gap_days{EVIDENCE_AUTHENTICITY_QUALIFIER_MISSING_TIME_GAP_DAYS};
     double sufficiency_gamma{EVIDENCE_AUTHENTICITY_QUALIFIER_SUFFICIENCY_GAMMA};
     double reference_cluster_count{
         EVIDENCE_AUTHENTICITY_QUALIFIER_REFERENCE_CLUSTER_COUNT};
@@ -50,12 +55,13 @@ public:
     std::vector<EvidenceAssessment> assess(const AtomicClaim& claim) const;
 
     /**
-     * 将逐条证据评估合并为来源簇；每簇的支持、反驳和中立分别取最大值。
+     * 按簇取最大值：支持/反驳使用 reliability*nli_confidence；中立和
+     * quality 保留未折减质量，供充分性与来源质量使用。
      */
     std::vector<EvidenceClusterAssessment> summarizeClusters(
         const std::vector<EvidenceAssessment>& assessments) const;
 
-    /** 按 1-exp(-gamma/kappa*sum(max(s_g,r_g,n_g))) 计算充分性。 */
+    /** 按 1-exp(-gamma/kappa*sum(quality_g)) 计算充分性。 */
     double sufficiencyScore(
         const std::vector<EvidenceClusterAssessment>& clusters) const;
 

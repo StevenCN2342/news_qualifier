@@ -541,7 +541,9 @@ void writeOriginalRequest(Emitter& json, const QualifierRequest& request) {
     json.key("publish_date"); json.value(request.publish_date);
     json.key("event_nature"); json.value(request.event_nature);
     json.key("domain"); json.value(request.domain);
-    json.key("event_time"); json.value(request.event_time);
+    json.key("event_time");
+    if (request.event_time) json.value(*request.event_time);
+    else json.nullValue();
     json.key("seven_elements"); writeSevenElements(json, request.seven_elements);
 
     json.key("atomic_claims");
@@ -646,6 +648,8 @@ void writeEvidenceAssessment(Emitter& json,
     writeOptional(json, assessment.base_reliability);
     json.key("relevance"); writeOptional(json, assessment.relevance);
     json.key("timeliness"); writeOptional(json, assessment.timeliness);
+    json.key("effective_time_gap_days"); writeOptional(json, assessment.effective_time_gap_days);
+    json.key("used_missing_time_prior"); json.value(assessment.used_missing_time_prior);
     json.key("reliability"); writeOptional(json, assessment.reliability);
     json.key("independence_discount");
     writeOptional(json, assessment.independence_discount);
@@ -695,6 +699,7 @@ void writeLayer2(Emitter& json,
             json.key("support"); json.value(cluster.support);
             json.key("refute"); json.value(cluster.refute);
             json.key("neutral"); json.value(cluster.neutral);
+            json.key("quality"); json.value(cluster.quality);
             json.endObject();
         }
         json.endArray();

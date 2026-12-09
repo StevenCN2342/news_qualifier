@@ -46,13 +46,7 @@ std::pair<double, double> sourceDimensions(const ClaimEvaluation& claim) {
     double source = 0.0;
     if (!claim.evidence_clusters.empty()) {
         for (const auto& cluster : claim.evidence_clusters) {
-            const double support =
-                requireProbability(cluster.support, "cluster.support");
-            const double refute =
-                requireProbability(cluster.refute, "cluster.refute");
-            const double neutral =
-                requireProbability(cluster.neutral, "cluster.neutral");
-            source += std::max({support, refute, neutral});
+            source += requireProbability(cluster.quality, "cluster.quality");
         }
         source /= static_cast<double>(claim.evidence_clusters.size());
     }

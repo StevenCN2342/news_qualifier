@@ -34,7 +34,7 @@ struct QualifierRequest {
     std::string publish_date;
     std::string event_nature;
     std::string domain;
-    std::string event_time;
+    std::optional<std::string> event_time;
     SevenElements seven_elements;
     std::vector<AtomicClaim> claims;
     std::vector<RelationInput> relations;

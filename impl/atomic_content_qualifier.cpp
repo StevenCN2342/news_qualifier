@@ -23,8 +23,11 @@ AtomicContentQualifier::AtomicContentQualifier(
     EvidenceAuthenticityConfig evidence_config)
     : config_(content_config), evidence_qualifier_(std::move(evidence_config)) {
     if (!std::isfinite(config_.sigmoid_alpha) ||
-        config_.sigmoid_alpha <= 0.0 || !std::isfinite(config_.epsilon) ||
-        config_.epsilon <= 0.0) {
+        config_.sigmoid_alpha <= 0.0 ||
+        !std::isfinite(config_.direction_smoothing_beta) ||
+        config_.direction_smoothing_beta <= 0.0 ||
+        !std::isfinite(config_.refute_multiplier_mu) ||
+        config_.refute_multiplier_mu < 1.0) {
         throw std::invalid_argument("invalid atomic-content configuration");
     }
 }
@@ -46,9 +49,12 @@ ClaimEvaluation AtomicContentQualifier::evaluate(const AtomicClaim& claim) const
 
     result.support_strength = support_strength;
     result.refute_strength = refute_strength;
+    // 原始支持/反驳量保持可审计；mu 仅在方向公式中使用一次。
+    // beta > 0 将弱证据方向向中性收缩，同时保证分母非零。
+    const double weighted_refute = config_.refute_multiplier_mu * refute_strength;
     result.direction =
-        (support_strength - refute_strength) /
-        (support_strength + refute_strength + config_.epsilon);
+        (support_strength - weighted_refute) /
+        (support_strength + weighted_refute + config_.direction_smoothing_beta);
     result.direction =
         std::clamp(result.direction.value_or(0.0), -1.0, 1.0);
     result.content_score =

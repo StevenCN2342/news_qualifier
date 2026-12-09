@@ -1029,8 +1029,10 @@ QualifierRequest parseRequest(const JsonValue& root, const std::string& source) 
                                    source, "$.event_nature", false);
     result.domain = asString(required(object, "domain", source, "$"), source,
                              "$.domain", false);
-    result.event_time = asString(required(object, "event_time", source, "$"), source,
-                                 "$.event_time", false);
+    const JsonValue event_time = required(object, "event_time", source, "$");
+    if (!std::holds_alternative<std::nullptr_t>(event_time.value)) {
+        result.event_time = asString(event_time, source, "$.event_time", false);
+    }
     result.seven_elements = parseSevenElements(
         required(object, "seven_elements", source, "$"), source,
         "$.seven_elements");
